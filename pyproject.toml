@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "micro-asr"
+version = "0.1.0"
+description = "A small, open Mandarin CTC ASR toolkit for low-resource training and ESP32-S3 deployment."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "micro-asr contributors" }]
+keywords = ["asr", "speech-recognition", "mandarin", "esp32", "ctc", "embedded"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+dependencies = []
+
+[project.optional-dependencies]
+train = ["torch>=2.2"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+micro-asr-train = "micro_asr.train:main"
+micro-asr-prepare = "micro_asr.prepare:main"
+micro-asr-decode = "micro_asr.infer:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100

@@ -1,0 +1,43 @@
+name: train-demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: "Number of toy-data epochs"
+        required: false
+        default: "1"
+      max_steps:
+        description: "Optional step cap; 0 means no cap"
+        required: false
+        default: "20"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install training extra
+        run: python -m pip install -e '.[train]'
+      - name: Generate the open synthetic smoke dataset
+        run: python tools/generate_toy_dataset.py --output data/synthetic --repeat 2
+      - name: Train a bounded CPU demonstration checkpoint
+        run: |
+          python -m micro_asr.train \
+            --manifest data/synthetic/manifest.jsonl \
+            --vocab artifacts/vocab.txt \
+            --checkpoint artifacts/toy.pt \
+            --epochs "${{ inputs.epochs }}" \
+            --max-steps "${{ inputs.max_steps }}" \
+            --batch-size 2 --device cpu
+      - name: Export ESP32 resources
+        run: |
+          python tools/export_esp32.py artifacts/toy.pt artifacts/model.bin
+          python tools/model_to_c_array.py artifacts/model.bin artifacts/vocab.txt artifacts/c_array
+      - uses: actions/upload-artifact@v4
+        with:
+          name: micro-asr-toy-artifacts
+          path: artifacts/
