@@ -16,10 +16,7 @@ def _load_checkpoint(path: str | Path, device: str):
         import torch
     except ImportError as exc:  # pragma: no cover - depends on environment
         raise RuntimeError("install the training extra with: pip install -e '.[train]'") from exc
-    try:
-        checkpoint = torch.load(path, map_location=device, weights_only=False)
-    except TypeError:  # compatibility with older PyTorch releases
-        checkpoint = torch.load(path, map_location=device)
+    checkpoint = torch.load(path, map_location=device, weights_only=True)
     Model = build_model_class()
     model = Model(**checkpoint["model_config"]).to(device)
     model.load_state_dict(checkpoint["model"])

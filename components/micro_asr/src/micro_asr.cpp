@@ -406,7 +406,7 @@ micro_asr_status_t micro_asr_transcribe(micro_asr_engine_t *engine, const int16_
     float *hidden = static_cast<float *>(calloc(model.rnn_hidden, sizeof(float)));
     float *fft_real = static_cast<float *>(malloc(model.n_fft * sizeof(float)));
     float *fft_imag = static_cast<float *>(malloc(model.n_fft * sizeof(float)));
-    float *gates = static_cast<float *>(malloc(3 * model.rnn_hidden * sizeof(float)));
+    float *gates = static_cast<float *>(malloc(4 * model.rnn_hidden * sizeof(float)));
     char *raw = static_cast<char *>(calloc(output_capacity * 2 + 64, sizeof(char)));
     if (!features || !conv1 || !conv2 || !hidden || !fft_real || !fft_imag || !gates || !raw) {
         free(features);
@@ -460,28 +460,28 @@ micro_asr_status_t micro_asr_transcribe(micro_asr_engine_t *engine, const int16_
     uint32_t previous = 0;
     for (size_t time = 0; time < conv_frames; ++time) {
         for (uint32_t gate = 0; gate < 3 * model.rnn_hidden; ++gate) {
-            float value = f32_at(model.gru_bias_ih, gate) + f32_at(model.gru_bias_hh, gate);
+            float value = f32_at(model.gru_bias_ih, gate);
             for (uint32_t input = 0; input < model.conv_channels; ++input) {
                 value += conv2[time * model.conv_channels + input] * q8_at(model.gru_weight_ih, static_cast<size_t>(gate) * model.conv_channels + input);
             }
+            float recurrent = f32_at(model.gru_bias_hh, gate);
             for (uint32_t input = 0; input < model.rnn_hidden; ++input) {
-                value += hidden[input] * q8_at(model.gru_weight_hh, static_cast<size_t>(gate) * model.rnn_hidden + input);
+                recurrent += hidden[input] * q8_at(model.gru_weight_hh, static_cast<size_t>(gate) * model.rnn_hidden + input);
             }
-            gates[gate] = value;
+            // PyTorch GRU applies reset to the entire recurrent candidate,
+            // including its bias. All products must use the previous state.
+            if (gate < 2 * model.rnn_hidden) {
+                gates[gate] = value + recurrent;
+            } else {
+                gates[gate] = value;
+                gates[gate + model.rnn_hidden] = recurrent;
+            }
         }
         for (uint32_t unit = 0; unit < model.rnn_hidden; ++unit) {
             float reset = sigmoid(gates[unit]);
             float update = sigmoid(gates[model.rnn_hidden + unit]);
-            float candidate = f32_at(model.gru_bias_ih, 2 * model.rnn_hidden + unit) +
-                             f32_at(model.gru_bias_hh, 2 * model.rnn_hidden + unit);
-            for (uint32_t input = 0; input < model.conv_channels; ++input) {
-                candidate += conv2[time * model.conv_channels + input] * q8_at(model.gru_weight_ih, static_cast<size_t>(2 * model.rnn_hidden + unit) * model.conv_channels + input);
-            }
-            float recurrent = 0.0f;
-            for (uint32_t input = 0; input < model.rnn_hidden; ++input) {
-                recurrent += hidden[input] * q8_at(model.gru_weight_hh, static_cast<size_t>(2 * model.rnn_hidden + unit) * model.rnn_hidden + input);
-            }
-            candidate = tanhf(candidate + reset * recurrent);
+            float candidate = tanhf(gates[2 * model.rnn_hidden + unit] +
+                                    reset * gates[3 * model.rnn_hidden + unit]);
             hidden[unit] = (1.0f - update) * candidate + update * hidden[unit];
         }
         uint32_t best = 0;
@@ -512,9 +512,10 @@ micro_asr_status_t micro_asr_transcribe(micro_asr_engine_t *engine, const int16_
         }
         previous = best;
     }
+    size_t output_length = 0;
     bool success = engine->cfg.enable_punctuation
                        ? add_punctuation(raw, raw_length, output, output_capacity)
-                       : append_bytes(output, output_capacity, &raw_length, raw, raw_length);
+                       : append_bytes(output, output_capacity, &output_length, raw, raw_length);
     free(features);
     free(conv1);
     free(conv2);

@@ -30,6 +30,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--hidden", type=int, default=96)
     parser.add_argument("--channels", type=int, default=64)
+    parser.add_argument("--cache-features", action="store_true", help="keep log-mels in RAM for small datasets")
     return parser.parse_args()
 
 
@@ -37,6 +38,8 @@ def train(args: argparse.Namespace) -> Path:
     import torch
     from torch.utils.data import DataLoader
 
+    if args.epochs < 1 or args.max_steps < 0:
+        raise ValueError("epochs must be positive and max-steps cannot be negative")
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     rows = read_manifest(args.manifest)
@@ -54,12 +57,16 @@ def train(args: argparse.Namespace) -> Path:
         device = "cpu"
     frontend = build_frontend_class()()
     dataset = build_dataset_class()(rows, vocab, frontend)
+    if args.cache_features:
+        dataset = list(dataset)
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, collate_fn=ctc_collate)
     model = build_model_class()(
         vocab_size=len(vocab), conv_channels=args.channels, rnn_hidden=args.hidden
     ).to(device)
+    parameters = sum(p.numel() for p in model.parameters())
+    print(f"parameters={parameters} clips={len(rows)} vocab={len(vocab)} device={device}")
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
-    criterion = torch.nn.CTCLoss(blank=0, zero_infinity=True)
+    criterion = torch.nn.CTCLoss(blank=0)
 
     model.train()
     step = 0
@@ -75,6 +82,8 @@ def train(args: argparse.Namespace) -> Path:
             logits, output_lengths = model(features, feature_lengths)
             log_probs = logits.log_softmax(dim=-1).transpose(0, 1)
             loss = criterion(log_probs, targets, output_lengths, target_lengths)
+            if not torch.isfinite(loss):
+                raise ValueError("non-finite CTC loss; check audio lengths, repeated labels and learning rate")
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
             optimizer.step()
@@ -111,7 +120,8 @@ def train(args: argparse.Namespace) -> Path:
         output,
     )
     Path(str(output) + ".json").write_text(
-        json.dumps({"checkpoint": str(output), "vocab_size": len(vocab)}, ensure_ascii=False, indent=2),
+        json.dumps({"checkpoint": str(output), "vocab_size": len(vocab), "parameters": parameters,
+                    "steps": step, "loss": average}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     return output

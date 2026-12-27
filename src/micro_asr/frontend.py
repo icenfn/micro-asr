@@ -83,22 +83,16 @@ def build_frontend_class():
                 waveform = waveform.unsqueeze(0)
             if waveform.dim() != 2:
                 raise ValueError("waveform must have shape [samples] or [batch, samples]")
-            minimum_samples = max(self.win_length, self.n_fft)
-            if waveform.shape[-1] < minimum_samples:
+            if waveform.shape[-1] < self.win_length:
                 waveform = torch.nn.functional.pad(
-                    waveform, (0, minimum_samples - waveform.shape[-1])
+                    waveform, (0, self.win_length - waveform.shape[-1])
                 )
-            spectrum = torch.stft(
-                waveform,
-                n_fft=self.n_fft,
-                hop_length=self.hop_length,
-                win_length=self.win_length,
-                window=self.window,
-                center=False,
-                return_complex=True,
-            )
+            # Frame by the 400-sample window, then zero-pad only on the right,
+            # exactly as log_mel_frame does in the ESP32 runtime.
+            frames = waveform.unfold(-1, self.win_length, self.hop_length)
+            spectrum = torch.fft.rfft(frames * self.window, n=self.n_fft)
             power = spectrum.abs().square()
-            mel = torch.matmul(self.mel_bank, power)
-            return torch.log(mel.clamp_min(1.0e-10)).transpose(1, 2)
+            mel = torch.matmul(power, self.mel_bank.T)
+            return torch.log(mel.clamp_min(1.0e-10))
 
     return LogMelFrontend

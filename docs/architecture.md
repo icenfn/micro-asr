@@ -12,9 +12,11 @@
    -> deterministic Mandarin punctuation fallback
 ```
 
-The Python frontend uses `torch.stft(..., center=False, return_complex=True)`.
-The ESP-IDF component implements the same Hann window, mel bank, CNN, GRU, and
-CTC collapse directly in C++. The exporter uses symmetric per-tensor int8
+The Python frontend frames the 400-sample window with `torch.unfold` and takes
+`torch.fft.rfft`, then zero-pads only on the right; this keeps the frame
+boundary identical to the ESP-IDF runtime's per-frame Hann window. The ESP-IDF
+component implements the same Hann window, mel bank, CNN, GRU, and CTC collapse
+directly in C++. The exporter uses symmetric per-tensor int8
 weights and fp32 bias values. The format is deliberately small and versioned so
 the runtime can reject incompatible files before allocating activation buffers.
 

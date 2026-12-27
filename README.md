@@ -18,6 +18,8 @@ ESP32-S3 N16R8/N32R8 等开发板。
 - int8 权重导出和纯 C++ ESP-IDF 组件，推理端不依赖 Python、ONNX Runtime 或网络。
 - ESP32-S3 I2S 录音示例，目标配置为 N16R8/N32R8。
 - 项目内的算法生成合成数据集用于 CI smoke test，明确不代表语音识别能力。
+- 端到端可复现实验记录见 `docs/experiment-synthetic.md`：合成家居指令上训练 22k 参数
+  模型，验证「训练 → 解码 → int8 导出 → C++ 推理」链路数值一致。
 
 ## 快速开始
 
@@ -106,8 +108,9 @@ idf.py -C examples/esp32s3_microphone build
 src/micro_asr/                 Python frontend, dataset, model, trainer
 components/micro_asr/          ESP-IDF pure C++ inference component
 examples/esp32s3_microphone/  ESP32-S3 I2S integration skeleton
-tools/                         toy data, checkpoint export, C array export
+tools/                         toy data, command data, checkpoint export, C array export, evaluation
 data/synthetic/                open algorithmic smoke dataset description
+docs/experiment-synthetic.md   reproducible synthetic command experiment
 ```
 
 ## 许可

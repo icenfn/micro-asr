@@ -38,7 +38,7 @@ def tensor_values(state, name: str) -> list[float]:
 def export(checkpoint: str, output: str, vocab_path: str | None = None) -> None:
     import torch
 
-    checkpoint_data = torch.load(checkpoint, map_location="cpu")
+    checkpoint_data = torch.load(checkpoint, map_location="cpu", weights_only=True)
     config = checkpoint_data["model_config"]
     frontend = checkpoint_data.get("frontend_config", {})
     state = checkpoint_data["model"]
@@ -77,6 +77,7 @@ def export(checkpoint: str, output: str, vocab_path: str | None = None) -> None:
             pack_f32(stream, tensor_values(state, bias_name))
     vocab = checkpoint_data.get("vocab")
     if vocab_path:
+        Path(vocab_path).parent.mkdir(parents=True, exist_ok=True)
         Path(vocab_path).write_text("\n".join(vocab) + "\n", encoding="utf-8")
     print(f"wrote {output_path} ({output_path.stat().st_size} bytes, int8 weights)")
 

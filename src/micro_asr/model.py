@@ -5,6 +5,7 @@ from __future__ import annotations
 
 def build_model_class():
     try:
+        import torch
         import torch.nn as nn
     except ImportError as exc:  # pragma: no cover - depends on environment
         raise RuntimeError("install the training extra with: pip install -e '.[train]'") from exc
@@ -32,13 +33,18 @@ def build_model_class():
             # features: [batch, frames, mel]
             x = features.transpose(1, 2)
             x = self.conv1(x).relu()
+            if lengths is not None:
+                lengths = (lengths + 1) // 2
+                # Prevent activations beyond the end of a shorter sample from
+                # entering its last valid conv2 frame through the right context.
+                padding = torch.arange(x.size(2), device=x.device) >= lengths[:, None]
+                x = x.masked_fill(padding[:, None, :], 0)
             x = self.conv2(x).relu()
             x = x.transpose(1, 2)
             x, _ = self.gru(x)
             logits = self.head(x)
             if lengths is None:
                 return logits
-            # Conv1d(k=5, p=2, stride=2) maps lengths to ceil(length / 2).
-            return logits, (lengths + 1) // 2
+            return logits, lengths
 
     return TinyCTC
